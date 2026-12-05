@@ -16,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/events"
+	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
@@ -478,18 +479,32 @@ func (r *BroadcastReconciler) call(ctx context.Context, b *v1alpha1.Broadcast, e
 		if err != nil {
 			return err
 		}
-		base := b.DeepCopy()
 		for _, res := range results {
 			b.Status.Pods = upsert(b.Status.Pods, r.podResult(ctx, res, revert))
 		}
 		b.Status.Summary = summarize(&b.Status)
-		// Patched without a resourceVersion: an update would conflict with a stop and lose the record
-		// of calls already made. Only this reconcile writes the status.
-		if err := r.Status().Patch(ctx, b, client.MergeFrom(base)); err != nil {
+		if err := r.recordCalls(ctx, b); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// recordCalls writes b's status even when a stop or another metadata change came in since b was
+// read: failing on the conflict would lose the record of calls already made. Only this reconcile
+// writes the status, so on a conflict only the metadata is read again.
+func (r *BroadcastReconciler) recordCalls(ctx context.Context, b *v1alpha1.Broadcast) error {
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		err := r.Status().Update(ctx, b)
+		if apierrors.IsConflict(err) {
+			var latest v1alpha1.Broadcast
+			if err := r.APIReader.Get(ctx, client.ObjectKeyFromObject(b), &latest); err != nil {
+				return err
+			}
+			b.ObjectMeta = latest.ObjectMeta
+		}
+		return err
+	})
 }
 
 // ending reports whether a Continuous broadcast must call no more pods: it was stopped or deleted,
