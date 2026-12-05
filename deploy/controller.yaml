@@ -30,7 +30,7 @@ rules:
     verbs: [get, list, watch, patch, delete]
   - apiGroups: [broadcast.prabhash.net]
     resources: [broadcasts/status]
-    verbs: [update]
+    verbs: [update, patch]
   - apiGroups: [broadcast.prabhash.net]
     resources: [broadcastpolicies]
     verbs: [list, watch]
