@@ -121,6 +121,14 @@ func (r *BroadcastReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 
 // runOnce calls every pod of the target once. It also resumes a broadcast that a restart left Running.
 func (r *BroadcastReconciler) runOnce(ctx context.Context, b *v1alpha1.Broadcast) (ctrl.Result, error) {
+	if b.Status.Phase == v1alpha1.Running {
+		if err := r.refresh(ctx, b); err != nil {
+			return ctrl.Result{}, err
+		}
+		if b.Status.Phase.Finished() {
+			return r.done(ctx, b)
+		}
+	}
 	d, c, rejection, err := r.prepare(ctx, b)
 	if err != nil {
 		return ctrl.Result{}, err

@@ -7,6 +7,7 @@
 - An `execution.timeout` or `execution.backoff` that isn't a valid duration is refused at creation, and a path no request can be built from is rejected.
 - A response whose body breaks off keeps its status code, instead of counting as a failed connection that is retried. The controller holds only the 256 bytes of each response that it keeps in memory.
 - A policy's `defaultDuration` applies even above 1h.
+- A `Once` broadcast that the controller resumes reads its latest status first, so it doesn't call pods again that it already reached.
 
 ## 0.1.2
 
