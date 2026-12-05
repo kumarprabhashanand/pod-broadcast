@@ -20,6 +20,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/kumarprabhashanand/pod-broadcast/api/v1alpha1"
 	"github.com/kumarprabhashanand/pod-broadcast/internal/request"
@@ -357,5 +358,25 @@ func TestRejectionAfterStartingKeepsResults(t *testing.T) {
 	e = newEnv(t, true, cont, pod("a"), pod("b"))
 	if b := e.reconcile(1); b.Status.Phase != v1alpha1.Completed || e.pod.count("/revert") != 1 || e.pod.count("/apply") != 0 {
 		t.Errorf("Continuous: phase %s, calls %v; want Completed after reverting pod a only", b.Status.Phase, e.pod.calls)
+	}
+}
+
+// Right after a broadcast finishes, the cache can still show it running without results.
+func TestOnceFromALaggingCacheCallsNoPodTwice(t *testing.T) {
+	e := newEnv(t, false, newBroadcast(), pod("a"))
+	stale := e.get()
+	stale.Status = v1alpha1.BroadcastStatus{Phase: v1alpha1.Running, StartedAt: new(metav1.Now())}
+	e.reconcile(1)
+	e.r.Client = interceptor.NewClient(e.c.(client.WithWatch), interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if b, ok := obj.(*v1alpha1.Broadcast); ok {
+				stale.DeepCopyInto(b)
+				return nil
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+	})
+	if b := e.reconcile(1); b.Status.Phase != v1alpha1.Succeeded || e.pod.count("/apply") != 1 {
+		t.Errorf("phase %s, %d calls; want Succeeded with the one call", b.Status.Phase, e.pod.count("/apply"))
 	}
 }
