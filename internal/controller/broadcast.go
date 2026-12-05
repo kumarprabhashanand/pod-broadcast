@@ -3,7 +3,9 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -32,8 +34,10 @@ const (
 	finalizer   = v1alpha1.GroupName + "/revert"
 	secretLabel = v1alpha1.GroupName + "/use"
 	chunk       = 50
-	bodyBytes   = 256
 )
+
+// BodyBytes is how much of each response the controller reads and keeps in the status.
+const BodyBytes = 256
 
 // maxPods keeps a Broadcast's status far below etcd's request size limit: it caps both the pods of
 // one pass and the entries a Continuous broadcast collects over its life. Tests lower it.
@@ -104,7 +108,7 @@ func (r *BroadcastReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	case b.Spec.Mode == v1alpha1.Continuous && stopped:
 		return r.revert(ctx, &b, "stopped early")
 	case st.Phase == v1alpha1.Reverting || b.DeletionTimestamp != nil ||
-		(st.Phase == v1alpha1.Active && time.Now().After(st.ExpiresAt.Time)):
+		(st.ExpiresAt != nil && time.Now().After(st.ExpiresAt.Time)):
 		return r.revert(ctx, &b, "")
 	case b.Spec.Mode == v1alpha1.Once:
 		return r.runOnce(ctx, &b)
@@ -121,7 +125,12 @@ func (r *BroadcastReconciler) runOnce(ctx context.Context, b *v1alpha1.Broadcast
 		return ctrl.Result{}, err
 	}
 	if rejection != "" {
-		return r.finish(ctx, b, v1alpha1.Rejected, rejection)
+		// After a start, pods may have been called, and Rejected would hide their results.
+		phase := v1alpha1.Rejected
+		if b.Status.StartedAt != nil {
+			phase = v1alpha1.Failed
+		}
+		return r.finish(ctx, b, phase, rejection)
 	}
 	if b.Status.Phase == v1alpha1.Pending {
 		now := metav1.Now()
@@ -149,7 +158,11 @@ func (r *BroadcastReconciler) start(ctx context.Context, b *v1alpha1.Broadcast) 
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if rejection != "" {
+	switch {
+	case rejection != "" && b.Status.StartedAt != nil:
+		// A restart cut the first pass short, and pods it reached need the revert.
+		return r.revert(ctx, b, rejection)
+	case rejection != "":
 		return r.finish(ctx, b, v1alpha1.Rejected, rejection)
 	}
 	if err := r.setFinalizer(ctx, b, true); err != nil {
@@ -209,7 +222,7 @@ func (r *BroadcastReconciler) apply(ctx context.Context, b *v1alpha1.Broadcast) 
 			return ctrl.Result{}, err
 		}
 	}
-	if b.Status.Phase != v1alpha1.Active {
+	if b.Status.Phase != v1alpha1.Active && !ending(b) {
 		setPhase(b, v1alpha1.Active)
 		if err := r.Status().Update(ctx, b); err != nil {
 			return ctrl.Result{}, err
@@ -268,7 +281,8 @@ func (r *BroadcastReconciler) done(ctx context.Context, b *v1alpha1.Broadcast) (
 	if wait := time.Until(b.Status.FinishedAt.Add(ttl)); wait > 0 {
 		return ctrl.Result{RequeueAfter: wait}, nil
 	}
-	return ctrl.Result{}, client.IgnoreNotFound(r.Delete(ctx, b))
+	// b may come from a lagging cache, after a new Broadcast took its name.
+	return ctrl.Result{}, client.IgnoreNotFound(r.Delete(ctx, b, client.Preconditions{UID: &b.UID}))
 }
 
 // refresh reads b from the API server. The cache can lag behind the last status write, and calling
@@ -384,8 +398,16 @@ func (r *BroadcastReconciler) requests(ctx context.Context, b *v1alpha1.Broadcas
 		secretHeaders = request.Merge(secretHeaders, h)
 	}
 	c.spec = request.Spec{Method: req.Method, Path: req.Path, Headers: request.Merge(headers(req.Headers), secretHeaders), Body: []byte(req.Body)}
+	paths := []string{req.Path}
 	if rv := b.Spec.Revert; rv != nil {
 		c.revert = request.Spec{Method: rv.Method, Path: rv.Path, Headers: request.Merge(secretHeaders, headers(rv.Headers)), Body: []byte(rv.Body)}
+		paths = append(paths, rv.Path)
+	}
+	// The CRD's pattern lets through paths such as "/%zz" that no request can be built from.
+	for _, p := range paths {
+		if _, err := url.Parse("http://pod" + p); err != nil && rejection == "" {
+			rejection = fmt.Sprintf("path %q: %v", p, errors.Unwrap(err))
+		}
 	}
 	e := b.Spec.Execution
 	codes, err := request.ParseCodeSet(strings.Join(e.SuccessCodes, ","))
@@ -447,23 +469,35 @@ func (r *BroadcastReconciler) reached(ctx context.Context, b *v1alpha1.Broadcast
 	return eps, nil
 }
 
-// call sends spec to eps in chunks, writing the results to the status after each chunk.
+// call sends spec to eps in chunks, writing the results to the status after each chunk. A
+// Continuous broadcast that is ending gets no further chunks of its request.
 func (r *BroadcastReconciler) call(ctx context.Context, b *v1alpha1.Broadcast, eps []target.Endpoint, spec request.Spec, opts request.Options, revert bool) error {
 	size := max(chunk, opts.Concurrency)
-	for start := 0; start < len(eps); start += size {
+	for start := 0; start < len(eps) && (revert || !ending(b)); start += size {
 		results, err := request.Run(ctx, r.Transport, eps[start:min(start+size, len(eps))], spec, opts)
 		if err != nil {
 			return err
 		}
+		base := b.DeepCopy()
 		for _, res := range results {
 			b.Status.Pods = upsert(b.Status.Pods, r.podResult(ctx, res, revert))
 		}
 		b.Status.Summary = summarize(&b.Status)
-		if err := r.Status().Update(ctx, b); err != nil {
+		// Patched without a resourceVersion: an update would conflict with a stop and lose the record
+		// of calls already made. Only this reconcile writes the status.
+		if err := r.Status().Patch(ctx, b, client.MergeFrom(base)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// ending reports whether a Continuous broadcast must call no more pods: it was stopped or deleted,
+// or its time is up.
+func ending(b *v1alpha1.Broadcast) bool {
+	_, stopped := b.Annotations[v1alpha1.StopAnnotation]
+	return b.Spec.Mode == v1alpha1.Continuous &&
+		(stopped || b.DeletionTimestamp != nil || time.Now().After(b.Status.ExpiresAt.Time))
 }
 
 // dropGone removes the entries of pods that no longer exist, so that a Continuous broadcast on a
@@ -512,8 +546,8 @@ func (r *BroadcastReconciler) podResult(ctx context.Context, res request.Result,
 	if res.Err != nil {
 		p.Error = res.Err.Error()
 	}
-	if len(res.Body) > bodyBytes {
-		res.Body = res.Body[:bodyBytes]
+	if len(res.Body) > BodyBytes {
+		res.Body = res.Body[:BodyBytes]
 	}
 	p.Body = string(res.Body)
 	return p
