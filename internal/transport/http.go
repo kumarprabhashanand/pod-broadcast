@@ -16,27 +16,29 @@ import (
 	"github.com/kumarprabhashanand/pod-broadcast/internal/target"
 )
 
-// MaxBody is how much of a response is read.
+// MaxBody is how much of a response direct mode reads.
 const MaxBody = 1 << 20
 
 // Direct calls pods by IP, as the controller does from inside the cluster.
 type Direct struct {
-	client *http.Client
+	client  *http.Client
+	maxBody int64
 }
 
-// NewDirect returns a transport that, like the API server's pod proxy, doesn't verify pod
-// certificates: they rarely name the pod's IP. It ignores HTTP_PROXY and similar variables, so
-// calls and their headers never go through a proxy meant for traffic leaving the cluster.
-func NewDirect() *Direct {
+// NewDirect returns a transport that reads at most maxBody of each response. Like the API server's
+// pod proxy, it doesn't verify pod certificates: they rarely name the pod's IP. It ignores
+// HTTP_PROXY and similar variables, so calls and their headers never go through a proxy meant for
+// traffic leaving the cluster.
+func NewDirect(maxBody int64) *Direct {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.Proxy = nil
 	t.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
-	return &Direct{client: noRedirects(http.Client{Transport: t})}
+	return &Direct{client: noRedirects(http.Client{Transport: t}), maxBody: maxBody}
 }
 
 func (d *Direct) Do(ctx context.Context, ep target.Endpoint, spec request.Spec) (request.Response, error) {
 	addr := net.JoinHostPort(ep.Pod.Status.PodIP, strconv.Itoa(int(ep.Port)))
-	resp, err := send(ctx, d.client, ep.Scheme+"://"+addr+spec.Path, spec)
+	resp, err := send(ctx, d.client, ep.Scheme+"://"+addr+spec.Path, spec, d.maxBody)
 	return resp.Response, err
 }
 
@@ -51,8 +53,8 @@ type response struct {
 	header http.Header
 }
 
-// send makes one request and reads at most MaxBody of the response.
-func send(ctx context.Context, c *http.Client, rawURL string, spec request.Spec) (response, error) {
+// send makes one request and reads at most maxBody of the response.
+func send(ctx context.Context, c *http.Client, rawURL string, spec request.Spec, maxBody int64) (response, error) {
 	req, err := http.NewRequestWithContext(ctx, spec.Method, rawURL, bytes.NewReader(spec.Body))
 	if err != nil {
 		return response{}, &request.FatalError{Err: err}
@@ -73,9 +75,8 @@ func send(ctx context.Context, c *http.Client, rawURL string, spec request.Spec)
 		return response{}, err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxBody))
-	if err != nil {
-		return response{}, err
-	}
+	// A body that breaks off still leaves a known status, and treating it as a failed connection
+	// would retry a change the pod may already have made.
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	return response{Response: request.Response{Code: resp.StatusCode, Body: body}, header: resp.Header}, nil
 }

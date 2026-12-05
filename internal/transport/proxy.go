@@ -57,7 +57,7 @@ func (p *Proxy) URL(ep target.Endpoint, path string) string {
 }
 
 func (p *Proxy) Do(ctx context.Context, ep target.Endpoint, spec request.Spec) (request.Response, error) {
-	resp, err := send(ctx, p.client, p.URL(ep, spec.Path), spec)
+	resp, err := send(ctx, p.client, p.URL(ep, spec.Path), spec, MaxBody)
 	if err == nil {
 		err = apiServerError(resp, spec.Method)
 	}

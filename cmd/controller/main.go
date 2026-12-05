@@ -71,7 +71,7 @@ func main() {
 		Client:        mgr.GetClient(),
 		APIReader:     mgr.GetAPIReader(),
 		Events:        mgr.GetEventRecorder("pod-broadcast"),
-		Transport:     transport.NewDirect(),
+		Transport:     transport.NewDirect(controller.BodyBytes),
 		RequirePolicy: requirePolicy,
 		DefaultTTL:    defaultTTL,
 		MaxDuration:   maxDuration,

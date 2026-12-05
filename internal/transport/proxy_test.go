@@ -94,6 +94,17 @@ func TestProxyReadsAtMostMaxBody(t *testing.T) {
 	}
 }
 
+func TestBodyThatBreaksOffKeepsTheStatus(t *testing.T) {
+	p := newProxy(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		_, _ = w.Write([]byte("partial"))
+	})
+	resp, err := p.Do(context.Background(), endpoint("http"), request.Spec{Method: "POST", Path: "/"})
+	if err != nil || resp.Code != http.StatusOK || string(resp.Body) != "partial" {
+		t.Errorf("got %d %q, %v; want 200 with the part read", resp.Code, resp.Body, err)
+	}
+}
+
 func status(code int32, reason metav1.StatusReason, message, detailsKind string) string {
 	st := metav1.Status{
 		TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"},
