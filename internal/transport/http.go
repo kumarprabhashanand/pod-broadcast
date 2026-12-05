@@ -25,7 +25,7 @@ type Direct struct {
 	maxBody int64
 }
 
-// NewDirect returns a transport that reads at most maxBody of each response. Like the API server's
+// NewDirect returns a transport that keeps at most maxBody of each response. Like the API server's
 // pod proxy, it doesn't verify pod certificates: they rarely name the pod's IP. It ignores
 // HTTP_PROXY and similar variables, so calls and their headers never go through a proxy meant for
 // traffic leaving the cluster.
@@ -76,7 +76,9 @@ func send(ctx context.Context, c *http.Client, rawURL string, spec request.Spec,
 	}
 	defer resp.Body.Close()
 	// A body that breaks off still leaves a known status, and treating it as a failed connection
-	// would retry a change the pod may already have made.
+	// would retry a change the pod may already have made. Past maxBody, the body is read on as far as
+	// MaxBody and dropped, so that closing early doesn't cut off a pod still writing its response.
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, MaxBody-int64(len(body))))
 	return response{Response: request.Response{Code: resp.StatusCode, Body: body}, header: resp.Header}, nil
 }
