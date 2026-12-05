@@ -83,7 +83,7 @@ Tests run the plugin as a user would and check its output and exit code. They do
 
 | Variable | Effect |
 |---|---|
-| `KEEP_CLUSTER=1` | Keep the cluster afterwards; an existing one is reused |
+| `KEEP_CLUSTER=1` | Keep the cluster this run creates; an existing one is always reused and kept |
 | `CLUSTER=NAME` | kind cluster name (default `pod-broadcast-e2e`) |
 | `DUAL_STACK=1` | Create a dual-stack cluster |
 | `SKIP_BUILD=1` | Use images that are already built |

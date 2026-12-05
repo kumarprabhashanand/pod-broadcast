@@ -53,6 +53,11 @@ func TestMain(m *testing.M) {
 }
 
 func run(m *testing.M) int {
+	// The suite creates and deletes objects, so it never falls back to the current context.
+	if kubeContext == "" {
+		fmt.Fprintln(os.Stderr, "set E2E_CONTEXT to the kubectl context of a test cluster, or run test/e2e/run.sh")
+		return 1
+	}
 	dir, err := os.MkdirTemp("", "kubectl-broadcast-e2e")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

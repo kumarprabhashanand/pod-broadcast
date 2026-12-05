@@ -4,7 +4,7 @@
 #   test/e2e/run.sh [NODE_IMAGE]
 #
 # CLUSTER       kind cluster name (default pod-broadcast-e2e)
-# KEEP_CLUSTER  set to keep the cluster afterwards; an existing cluster is reused
+# KEEP_CLUSTER  set to keep the cluster this run creates; an existing cluster is reused and kept
 # DUAL_STACK    set to create a dual-stack cluster
 # SKIP_BUILD    set when the test images are already built
 # E2E_SKIP_SCALE  set to skip the 100-pod test
@@ -28,9 +28,9 @@ fi
 
 if ! kind get clusters | grep -qx "$CLUSTER"; then
   kind create cluster --name "$CLUSTER" --image "$NODE_IMAGE" --config "$CONFIG" --wait 120s
-fi
-if [[ -z ${KEEP_CLUSTER:-} ]]; then
-  trap 'kind delete cluster --name "$CLUSTER"' EXIT
+  if [[ -z ${KEEP_CLUSTER:-} ]]; then
+    trap 'kind delete cluster --name "$CLUSTER"' EXIT
+  fi
 fi
 kind load docker-image --name "$CLUSTER" "${IMAGES[@]}"
 
