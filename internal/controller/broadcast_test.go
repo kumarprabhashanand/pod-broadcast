@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -27,13 +28,18 @@ import (
 
 const ns = "shop"
 
-// recorder is a transport that answers 200 and remembers each call as "pod path".
+// recorder is a transport that answers 200 and remembers each call as "pod path". onCall, if set,
+// runs during each call.
 type recorder struct {
-	mu    sync.Mutex
-	calls []string
+	mu     sync.Mutex
+	calls  []string
+	onCall func()
 }
 
 func (r *recorder) Do(_ context.Context, ep target.Endpoint, spec request.Spec) (request.Response, error) {
+	if r.onCall != nil {
+		r.onCall()
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, ep.Pod.Name+" "+spec.Path)
@@ -151,6 +157,19 @@ func (e *env) delete(objs ...client.Object) {
 	}
 }
 
+// stop does what kubectl broadcast stop does. It may run outside the test's goroutine.
+func (e *env) stop() {
+	var b v1alpha1.Broadcast
+	if err := e.c.Get(context.Background(), client.ObjectKey{Namespace: ns, Name: "b"}, &b); err != nil {
+		e.t.Error(err)
+		return
+	}
+	metav1.SetMetaDataAnnotation(&b.ObjectMeta, v1alpha1.StopAnnotation, "true")
+	if err := e.c.Update(context.Background(), &b); err != nil {
+		e.t.Error(err)
+	}
+}
+
 func complete(b *v1alpha1.Broadcast) *metav1.Condition {
 	return meta.FindStatusCondition(b.Status.Conditions, v1alpha1.ConditionComplete)
 }
@@ -193,6 +212,7 @@ func TestRejected(t *testing.T) {
 		{"no policy", nil, "/apply", "requires one"},
 		{"dot-dot segment", []client.Object{policy}, "/apply/../shutdown", `".." segment`},
 		{"path not allowed", []client.Object{policy}, "/shutdown", "no BroadcastPolicy rule allows"},
+		{"path that can't be sent", []client.Object{policy}, "/apply/%zz", "invalid URL escape"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -227,10 +247,7 @@ func TestContinuousReachesNewPodsAndRevertsOnStop(t *testing.T) {
 		t.Fatalf("summary %+v, %d calls; want the new pod reached once", b.Status.Summary, e.pod.count("/apply"))
 	}
 
-	metav1.SetMetaDataAnnotation(&b.ObjectMeta, v1alpha1.StopAnnotation, "true")
-	if err := e.c.Update(context.Background(), b); err != nil {
-		t.Fatal(err)
-	}
+	e.stop()
 	b = e.reconcile(2)
 	if b.Status.Phase != v1alpha1.Completed || b.Status.Summary.Reverted != 3 || e.pod.count("/revert") != 3 {
 		t.Errorf("phase %s, summary %+v, %d reverts; want Completed with 3 reverted once", b.Status.Phase, b.Status.Summary, e.pod.count("/revert"))
@@ -287,5 +304,58 @@ func TestContinuousRevertsWhenItExpires(t *testing.T) {
 	}
 	if b = e.reconcile(1); b.Status.Phase != v1alpha1.Completed || e.pod.count("/revert") != 1 {
 		t.Errorf("phase %s, %d reverts; want Completed with 1", b.Status.Phase, e.pod.count("/revert"))
+	}
+}
+
+// A stop during a chunk changes the Broadcast's resourceVersion. The chunk's results must still be
+// recorded, so that its pods get the revert, and no further chunk may start.
+func TestStopDuringACallStillRevertsItsPods(t *testing.T) {
+	objs := []client.Object{newBroadcast(continuous)}
+	for i := range chunk + 1 {
+		objs = append(objs, pod(fmt.Sprintf("p%02d", i)))
+	}
+	e := newEnv(t, false, objs...)
+	var once sync.Once
+	e.pod.onCall = func() { once.Do(e.stop) }
+	if e.reconcile(1); e.pod.count("/apply") != chunk {
+		t.Fatalf("%d calls, want %d: the chunk under way and no other", e.pod.count("/apply"), chunk)
+	}
+	if b := e.reconcile(1); b.Status.Phase != v1alpha1.Completed || e.pod.count("/revert") != chunk {
+		t.Errorf("phase %s, %d reverts; want Completed with %d", b.Status.Phase, e.pod.count("/revert"), chunk)
+	}
+}
+
+// A restart can leave a first pass unfinished past its expiry: the broadcast reverts instead.
+func TestContinuousPastItsExpiryCallsNoMorePods(t *testing.T) {
+	past := metav1.NewTime(time.Now().Add(-time.Second))
+	b := newBroadcast(continuous)
+	b.Finalizers = []string{finalizer}
+	b.Status = v1alpha1.BroadcastStatus{StartedAt: &past, ExpiresAt: &past}
+	e := newEnv(t, false, b, pod("a"))
+	if b = e.reconcile(1); b.Status.Phase != v1alpha1.Completed || len(e.pod.calls) != 0 {
+		t.Errorf("phase %s, calls %v; want Completed without calls", b.Status.Phase, e.pod.calls)
+	}
+}
+
+// A restart can also leave a first pass unfinished until the broadcast is no longer allowed. The
+// pods it reached keep their results: Once ends Failed, and Continuous reverts them.
+func TestRejectionAfterStartingKeepsResults(t *testing.T) {
+	now := metav1.Now()
+	later := metav1.NewTime(now.Add(time.Hour))
+	reached := []v1alpha1.PodResult{{Name: "a", UID: "uid-a", Port: 8081, Scheme: "http", State: v1alpha1.PodSucceeded}}
+
+	once := newBroadcast()
+	once.Status = v1alpha1.BroadcastStatus{Phase: v1alpha1.Running, StartedAt: &now, Pods: reached}
+	e := newEnv(t, true, once, pod("a"), pod("b"))
+	if b := e.reconcile(1); b.Status.Phase != v1alpha1.Failed || len(b.Status.Pods) != 1 || len(e.pod.calls) != 0 {
+		t.Errorf("Once: phase %s, %d entries, calls %v; want Failed with the entry and no calls", b.Status.Phase, len(b.Status.Pods), e.pod.calls)
+	}
+
+	cont := newBroadcast(continuous)
+	cont.Finalizers = []string{finalizer}
+	cont.Status = v1alpha1.BroadcastStatus{StartedAt: &now, ExpiresAt: &later, Pods: reached}
+	e = newEnv(t, true, cont, pod("a"), pod("b"))
+	if b := e.reconcile(1); b.Status.Phase != v1alpha1.Completed || e.pod.count("/revert") != 1 || e.pod.count("/apply") != 0 {
+		t.Errorf("Continuous: phase %s, calls %v; want Completed after reverting pod a only", b.Status.Phase, e.pod.calls)
 	}
 }

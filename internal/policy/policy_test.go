@@ -166,6 +166,13 @@ func TestDefaultDuration(t *testing.T) {
 	if err != nil || d.Duration != 10*time.Minute {
 		t.Errorf("duration = %s, %v; want the smallest default, 10m", d.Duration, err)
 	}
+
+	long := policy(actuator, func(p *v1alpha1.BroadcastPolicySpec) {
+		p.Limits.DefaultDuration = &metav1.Duration{Duration: 2 * time.Hour}
+	})
+	if d, err := Check([]v1alpha1.BroadcastPolicy{long}, broadcast(continuous), true, 24*time.Hour); err != nil || d.Duration != 2*time.Hour {
+		t.Errorf("duration = %s, %v; want the policy's default even above 1h, 2h", d.Duration, err)
+	}
 }
 
 func TestAllowsPortByNumberOnThePod(t *testing.T) {

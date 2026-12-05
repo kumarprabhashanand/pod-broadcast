@@ -33,7 +33,7 @@ func Check(policies []v1alpha1.BroadcastPolicy, b *v1alpha1.Broadcast, requirePo
 	if len(policies) == 0 && requirePolicy {
 		return Decision{}, errors.New("no BroadcastPolicy in this namespace, and the controller requires one")
 	}
-	def := defaultDuration
+	var def time.Duration
 	secrets := map[string]bool{}
 	var rules []v1alpha1.Rule
 	var maxConcurrency, maxRetries *int32
@@ -48,9 +48,12 @@ func Check(policies []v1alpha1.BroadcastPolicy, b *v1alpha1.Broadcast, requirePo
 		if l.MaxDuration != nil && l.MaxDuration.Duration < maxDuration {
 			maxDuration = l.MaxDuration.Duration
 		}
-		if l.DefaultDuration != nil && l.DefaultDuration.Duration < def {
+		if l.DefaultDuration != nil && (def == 0 || l.DefaultDuration.Duration < def) {
 			def = l.DefaultDuration.Duration
 		}
+	}
+	if def == 0 {
+		def = defaultDuration
 	}
 
 	d := Decision{Duration: min(def, maxDuration), restricted: len(policies) > 0}

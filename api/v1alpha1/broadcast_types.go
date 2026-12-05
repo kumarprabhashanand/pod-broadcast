@@ -112,6 +112,7 @@ type Execution struct {
 	Concurrency int32 `json:"concurrency,omitempty"`
 	// Timeout for each attempt.
 	// +kubebuilder:default="5s"
+	// +kubebuilder:validation:XValidation:rule="duration(self) > duration('0s')",message="timeout must be positive"
 	Timeout *metav1.Duration `json:"timeout,omitempty"`
 	// Retries after a connection error, a timeout or status 429, 500, 502, 503 or 504.
 	// +kubebuilder:default=2
@@ -120,6 +121,7 @@ type Execution struct {
 	Retries *int32 `json:"retries,omitempty"`
 	// Base delay between retries; it doubles each time, with jitter.
 	// +kubebuilder:default="1s"
+	// +kubebuilder:validation:XValidation:rule="duration(self) >= duration('0s')",message="backoff can't be negative"
 	Backoff *metav1.Duration `json:"backoff,omitempty"`
 	// Status codes that count as success, as classes such as 2xx or codes such as 404.
 	// +kubebuilder:default={"2xx"}

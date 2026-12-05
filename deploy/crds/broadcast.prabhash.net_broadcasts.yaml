@@ -80,6 +80,9 @@ spec:
                     description: Base delay between retries; it doubles each time,
                       with jitter.
                     type: string
+                    x-kubernetes-validations:
+                    - message: backoff can't be negative
+                      rule: duration(self) >= duration('0s')
                   concurrency:
                     default: 10
                     description: Pods called at the same time.
@@ -106,6 +109,9 @@ spec:
                     default: 5s
                     description: Timeout for each attempt.
                     type: string
+                    x-kubernetes-validations:
+                    - message: timeout must be positive
+                      rule: duration(self) > duration('0s')
                 type: object
               mode:
                 default: Once
