@@ -55,18 +55,19 @@ func (r *recorder) Do(_ context.Context, ep target.Endpoint, spec request.Spec) 
 }
 
 func fakeCluster(tr request.Transport, objects ...runtime.Object) clusterFunc {
-	return fakeClusterWithAccess(tr, true, objects...)
+	return fakeClusterWithAccess(tr, func(string) bool { return true }, objects...)
 }
 
-// fakeClusterWithAccess answers access reviews for pods/proxy with allowed.
-func fakeClusterWithAccess(tr request.Transport, allowed bool, objects ...runtime.Object) clusterFunc {
+// fakeClusterWithAccess answers access reviews for pods/proxy with allowed, called with the pod's
+// name, or "" for any pod.
+func fakeClusterWithAccess(tr request.Transport, allowed func(pod string) bool, objects ...runtime.Object) clusterFunc {
 	return func(*genericclioptions.ConfigFlags) (*cluster, error) {
 		c := fake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(objects...).
 			WithStatusSubresource(&v1alpha1.Broadcast{}).
 			WithInterceptorFuncs(interceptor.Funcs{
 				Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
 					if review, ok := obj.(*authorizationv1.SelfSubjectAccessReview); ok {
-						review.Status.Allowed = allowed
+						review.Status.Allowed = allowed(review.Spec.ResourceAttributes.Name)
 						return nil
 					}
 					return c.Create(ctx, obj, opts...)
@@ -172,6 +173,10 @@ func TestRunWithoutCluster(t *testing.T) {
 		{name: "bad retries", args: []string{"svc/orders", "--retries", "11", "-X", "GET", "/"}, wantCode: 2, wantStderr: "--retries"},
 		{name: "bad success codes", args: []string{"svc/orders", "--success-codes", "2x", "-X", "GET", "/"}, wantCode: 2, wantStderr: "invalid status code"},
 		{name: "bad output", args: []string{"svc/orders", "-o", "xml", "-X", "GET", "/"}, wantCode: 2, wantStderr: `unknown output format "xml"`},
+		{name: "bad output on wait", args: []string{"wait", "debug", "-o", "xml"}, wantCode: 2, wantStderr: `unknown output format "xml"`},
+		{name: "bad output on stop", args: []string{"stop", "debug", "-o", "xml"}, wantCode: 2, wantStderr: `unknown output format "xml"`},
+		{name: "zero for", args: []string{"svc/orders", "--for", "0s", "-X", "GET", "/"}, wantCode: 2, wantStderr: "--for must be positive, got 0s"},
+		{name: "negative for", args: []string{"svc/orders", "--for", "-5m", "-X", "GET", "/"}, wantCode: 2, wantStderr: "--for must be positive, got -5m0s"},
 		{name: "missing body file", args: []string{"svc/orders", "-d", "@/does/not/exist", "-X", "POST", "/"}, wantCode: 2, wantStderr: "no such file"},
 	}
 	for _, tt := range tests {
@@ -410,11 +415,33 @@ func TestMissingProxyPermissionStopsBeforeAnyCall(t *testing.T) {
 		t.Run(method, func(t *testing.T) {
 			rec := &recorder{}
 			streams, _, out, errOut := genericiooptions.NewTestIOStreams()
-			code := run([]string{"svc/orders", "--port", "8081", "-X", method, "/"}, streams, fakeClusterWithAccess(rec, false, threePods()...))
+			code := run([]string{"svc/orders", "--port", "8081", "-X", method, "/"}, streams, fakeClusterWithAccess(rec, func(string) bool { return false }, threePods()...))
 			verb := proxyVerbs[method]
 			want := `missing permission: ` + method + ` requests need the "` + verb + `" verb on pods/proxy in namespace "shop"`
 			if code != 2 || !strings.Contains(errOut.String(), want) || len(rec.requests) != 0 || out.Len() != 0 {
 				t.Errorf("exit %d, stderr %q, %d requests; want 2, %q, none", code, errOut.String(), len(rec.requests), want)
+			}
+		})
+	}
+}
+
+func TestProxyPermissionOnNamedPods(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		allowed func(string) bool
+		code    int
+		stderr  string
+		calls   int
+	}{
+		{"every pod", func(pod string) bool { return pod != "" }, 0, "", 3},
+		{"some pods", func(pod string) bool { return pod == "orders-a" || pod == "orders-c" }, 2, "on pods/proxy in namespace \"shop\" (pod orders-b)", 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := &recorder{}
+			streams, _, _, errOut := genericiooptions.NewTestIOStreams()
+			code := run([]string{"svc/orders", "--port", "8081", "-X", "DELETE", "/"}, streams, fakeClusterWithAccess(rec, tt.allowed, threePods()...))
+			if code != tt.code || !strings.Contains(errOut.String(), tt.stderr) || len(rec.requests) != tt.calls {
+				t.Errorf("exit %d, stderr %q, %d calls; want %d, %q, %d", code, errOut.String(), len(rec.requests), tt.code, tt.stderr, tt.calls)
 			}
 		})
 	}

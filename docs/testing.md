@@ -31,6 +31,7 @@ Tests run the plugin as a user would and check its output and exit code. They do
 | `TestNotReadyPodsAreSkipped` | Not-ready pods are skipped, also when the Service publishes not-ready addresses; `--include-not-ready` calls them |
 | `TestDryRunSendsNothing` | `--dry-run` lists the pods and the request, hides secret values, and sends nothing |
 | `TestRBACVerbForEachMethod` | Each HTTP method needs exactly its documented RBAC verb on `pods/proxy`; without it the command names the verb, calls no pod and exits 2 |
+| `TestRBACOnNamedPods` | A role that grants `pods/proxy` on named pods only is enough for those pods; without one of them the command names it and calls no pod |
 | `TestExampleRoleIsEnough` | The [example Role](../examples/rbac/direct-user.yaml) allows every method and target kind |
 | `TestJSONOutputMatchesTheSchema` | JSON output, including dry runs and selector targets, validates against schema v1 |
 | `TestRequestReachesThePodUnchanged` | A PATCH arrives with its path, query, `Host`, body and headers from flags, the environment and a Secret, while the output hides the secret values |

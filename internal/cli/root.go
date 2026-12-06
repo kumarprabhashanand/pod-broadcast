@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"slices"
 	"strings"
 	"time"
 
@@ -127,6 +126,9 @@ Exit codes: 0 every pod succeeded, 1 some pods failed, 2 usage error or no pods,
 			if len(args) == 0 && o.selector == "" {
 				return cmd.Help()
 			}
+			if cmd.Flags().Changed("for") && o.forDuration <= 0 {
+				return fmt.Errorf("--for must be positive, got %s", o.forDuration)
+			}
 			return o.broadcast(cmd.Context(), args)
 		},
 	}
@@ -188,8 +190,8 @@ func (o *rootOptions) broadcast(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(output.Formats, o.output) {
-		return fmt.Errorf("unknown output format %q: use %s", o.output, strings.Join(output.Formats, ", "))
+	if err := checkFormat(o.output); err != nil {
+		return err
 	}
 	if o.forDuration > 0 {
 		o.mode = "controller"
@@ -285,6 +287,9 @@ func (o *rootOptions) spec(inv invocation) (spec request.Spec, call *preset.Call
 		envHeaders = append(envHeaders, h)
 	}
 	spec.Headers = request.Merge(spec.Headers, flagHeaders, envHeaders)
+	if call != nil && call.Revert != nil {
+		call.Revert.Headers = request.Merge(call.Revert.Headers, flagHeaders)
+	}
 	return spec, call, nil
 }
 

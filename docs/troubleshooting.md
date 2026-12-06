@@ -53,6 +53,9 @@ Check `kubectl get pods -n pod-broadcast-system`, or the namespace of a single-n
 **`broadcast NAME rejected: ...`**
 A BroadcastPolicy doesn't allow it, and nothing was called. The message names what didn't match: no policy in the namespace, the method and path, the revert, a limit, or a Secret that isn't listed or lacks the label `broadcast.prabhash.net/use=true`. A path with a `..` segment, `;`, `#` or percent-encoded characters is rejected where policies apply; see [BroadcastPolicy](controller.md#broadcastpolicy).
 
+**`broadcast NAME failed: ...`**
+The controller couldn't finish it: for example no pods matched, or a policy no longer allowed it when the controller resumed it after a restart. The pods it reached, if any, are listed above the message.
+
 **`broadcasts.broadcast.prabhash.net "debug" already exists`**
 A finished Broadcast is kept for an hour by default, so its name stays taken. Use another `--name`, or delete it with `kubectl delete broadcast debug`.
 

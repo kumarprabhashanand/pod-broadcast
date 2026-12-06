@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kumarprabhashanand/pod-broadcast/internal/output"
 	"github.com/kumarprabhashanand/pod-broadcast/internal/target"
 	"github.com/kumarprabhashanand/pod-broadcast/internal/transport"
 )
@@ -43,22 +45,38 @@ var proxyVerbs = map[string]string{
 }
 
 // checkProxyAccess fails before any call when the caller may not use the pod proxy with this
-// method. A response to HEAD has no body, so the API server's refusal couldn't be recognized later.
-// When the review itself fails, the calls are left to report it.
-func checkProxyAccess(ctx context.Context, c client.Client, ns, method string) error {
+// method on these pods. A response to HEAD has no body, so the API server's refusal couldn't be
+// recognized later. When a review itself fails, the calls are left to report it.
+func checkProxyAccess(ctx context.Context, c client.Client, ns, method string, pods []string) error {
 	verb, ok := proxyVerbs[method]
 	if !ok {
 		return nil
 	}
-	review := &authorizationv1.SelfSubjectAccessReview{
-		Spec: authorizationv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &authorizationv1.ResourceAttributes{
-			Namespace: ns, Verb: verb, Resource: "pods", Subresource: "proxy",
-		}},
+	allowed := func(pod string) bool {
+		review := &authorizationv1.SelfSubjectAccessReview{
+			Spec: authorizationv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &authorizationv1.ResourceAttributes{
+				Namespace: ns, Verb: verb, Resource: "pods", Subresource: "proxy", Name: pod,
+			}},
+		}
+		return c.Create(ctx, review) != nil || review.Status.Allowed
 	}
-	if err := c.Create(ctx, review); err != nil || review.Status.Allowed {
+	if allowed("") {
 		return nil
 	}
-	return fmt.Errorf("missing permission: %s requests need the %q verb on pods/proxy in namespace %q", method, verb, ns)
+	// A role can grant the proxy on named pods only.
+	for _, pod := range pods {
+		if !allowed(pod) {
+			return fmt.Errorf("missing permission: %s requests need the %q verb on pods/proxy in namespace %q (pod %s)", method, verb, ns, pod)
+		}
+	}
+	return nil
+}
+
+func checkFormat(format string) error {
+	if !slices.Contains(output.Formats, format) {
+		return fmt.Errorf("unknown output format %q: use %s", format, strings.Join(output.Formats, ", "))
+	}
+	return nil
 }
 
 func fatalError(err error, method string) error {

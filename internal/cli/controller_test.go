@@ -90,8 +90,21 @@ func TestWait(t *testing.T) {
 		t.Errorf("wait partly: exit %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
 	r = runWith(t, nil, objects, "wait", "refused")
-	if r.code != 2 || !strings.Contains(r.stderr, "broadcast refused rejected: no BroadcastPolicy rule allows") {
-		t.Errorf("wait refused: exit %d, stderr %q", r.code, r.stderr)
+	if r.code != 2 || !strings.Contains(r.stderr, "broadcast refused rejected: no BroadcastPolicy rule allows") || r.stdout != "" {
+		t.Errorf("wait refused: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+}
+
+// After a restart under a policy that no longer allows it, a broadcast ends with the pods it reached.
+func TestWaitShowsResultsOfACutShortBroadcast(t *testing.T) {
+	for _, phase := range []v1alpha1.Phase{v1alpha1.Failed, v1alpha1.Rejected} {
+		b := finished("cut", phase, v1alpha1.Summary{Targeted: 1, Succeeded: 1}, "no BroadcastPolicy rule allows DELETE /actuator/caches on service/orders")
+		b.Status.Pods = b.Status.Pods[:1]
+		r := runWith(t, nil, []runtime.Object{b}, "wait", "cut")
+		want := "broadcast cut " + strings.ToLower(string(phase)) + ": no BroadcastPolicy rule allows"
+		if r.code != 2 || !strings.Contains(r.stdout, "orders-a  Succeeded  204") || !strings.Contains(r.stderr, want) {
+			t.Errorf("%s: exit %d\n%s%s", phase, r.code, r.stdout, r.stderr)
+		}
 	}
 }
 
@@ -106,11 +119,12 @@ func TestActiveBroadcastEndsWithTheStopHint(t *testing.T) {
 }
 
 func TestForMakesAContinuousBroadcast(t *testing.T) {
-	s := createBroadcast(t, "deploy/orders", "spring", "set-log-level", "com.shop", "DEBUG", "--for", "30m").Spec
+	s := createBroadcast(t, "deploy/orders", "spring", "set-log-level", "com.shop", "DEBUG", "--for", "30m", "-H", "X-Tenant: eu").Spec
 	if s.Mode != v1alpha1.Continuous || s.Duration.Duration.String() != "30m0s" || s.Target.WorkloadRef.Kind != "Deployment" {
 		t.Errorf("spec = %+v", s)
 	}
-	if rv := s.Revert; rv == nil || rv.Method != http.MethodPost || rv.Path != "/actuator/loggers/com.shop" || rv.Body != "{}" {
+	if rv := s.Revert; rv == nil || rv.Method != http.MethodPost || rv.Path != "/actuator/loggers/com.shop" || rv.Body != "{}" ||
+		rv.Headers["X-Tenant"] != "eu" || rv.Headers["Content-Type"] != "application/json" {
 		t.Errorf("revert = %+v", s.Revert)
 	}
 }
@@ -124,7 +138,8 @@ func TestStop(t *testing.T) {
 	once.Spec.Mode = v1alpha1.Once
 
 	r := runWith(t, nil, []runtime.Object{stopped, once}, "stop", "debug")
-	if r.code != 0 || !strings.Contains(r.stdout, "orders-a  Reverted") || !strings.Contains(r.stdout, "1 succeeded, 1 reverted") {
+	if r.code != 0 || !strings.Contains(r.stdout, "orders-a  Reverted") || !strings.Contains(r.stdout, "1 succeeded, 1 reverted") ||
+		!strings.Contains(r.stderr, "broadcast debug completed: stopped early") {
 		t.Errorf("stop debug: exit %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
 	r = runWith(t, nil, []runtime.Object{stopped, once}, "stop", "once")

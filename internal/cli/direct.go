@@ -58,7 +58,13 @@ func (o *rootOptions) direct(ctx context.Context, cl *cluster, inv invocation, s
 	if o.dryRun {
 		return output.Write(o.streams.Out, o.output, output.NewDryRunReport(cl.namespace, inv.target, spec, endpoints))
 	}
-	if err := checkProxyAccess(ctx, cl.client, cl.namespace, spec.Method); err != nil {
+	var pods []string
+	for _, ep := range endpoints {
+		if ep.Err == nil {
+			pods = append(pods, ep.Pod.Name)
+		}
+	}
+	if err := checkProxyAccess(ctx, cl.client, cl.namespace, spec.Method, pods); err != nil {
 		return err
 	}
 	results, err := request.Run(ctx, cl.transport, endpoints, spec, opts)

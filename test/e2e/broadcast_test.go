@@ -262,6 +262,27 @@ func TestRBACVerbForEachMethod(t *testing.T) {
 	}
 }
 
+// A role can grant the pod proxy on named pods only, as for the stable names of a StatefulSet's pods.
+func TestRBACOnNamedPods(t *testing.T) {
+	t.Parallel()
+	ns := newNamespace(t)
+	createPods(t, ns, echoPod("orders-a"), echoPod("orders-b"))
+	named := func(pods ...string) rbacv1.PolicyRule {
+		r := proxyRule("create")
+		r.ResourceNames = pods
+		return r
+	}
+	both := grantRole(t, ns, "both", append(readRules, named("orders-a", "orders-b"))...)
+	if r := broadcast(t, ns, "-l", "app=orders", "--port", "http", "-X", "POST", "/rbac", "--as", both); r.code != 0 {
+		t.Errorf("with both pods named: want exit 0\n%s", r)
+	}
+	one := grantRole(t, ns, "one", append(readRules, named("orders-a"))...)
+	if r := broadcast(t, ns, "-l", "app=orders", "--port", "http", "-X", "POST", "/rbac", "--as", one); r.code != 2 || !strings.Contains(r.stderr, "(pod orders-b)") {
+		t.Errorf("with one pod named: want exit 2 naming orders-b\n%s", r)
+	}
+	wantRequests(t, ns, map[string]int{"orders-a": 1, "orders-b": 1})
+}
+
 func TestRequestReachesThePodUnchanged(t *testing.T) {
 	t.Parallel()
 	ns := newNamespace(t)

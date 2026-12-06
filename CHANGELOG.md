@@ -8,6 +8,10 @@
 - A response whose body breaks off keeps its status code, instead of counting as a failed connection that is retried. The controller holds only the 256 bytes of each response that it keeps in memory.
 - A policy's `defaultDuration` applies even above 1h.
 - A `Once` broadcast that the controller resumes reads its latest status first, so it doesn't call pods again that it already reached.
+- `--for` with zero or a negative duration is refused, instead of running once, and an unknown `-o` on `wait` and `stop` is refused before the Broadcast is read or stopped.
+- With `--for`, `-H` headers are also sent with the revert.
+- Direct mode works with a role that grants `pods/proxy` only on named pods.
+- `wait`, `stop` and controller mode print the controller's message. A broadcast the controller couldn't finish lists the pods it reached and exits with 2, where before it could exit with 0.
 
 ## 0.1.2
 
