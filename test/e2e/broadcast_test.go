@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -260,6 +261,38 @@ func TestRBACVerbForEachMethod(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A role can grant the pod proxy on named pods only. RBAC sees each pod's name in the proxy URL,
+// with the port and, for HTTPS, the scheme; the plugin checks the same names before calling.
+func TestRBACOnNamedPods(t *testing.T) {
+	t.Parallel()
+	ns := newNamespace(t)
+	createPods(t, ns, echoPod("orders-a"), echoPod("orders-b"))
+	for i, tt := range []struct {
+		name  string
+		names []string
+		args  []string
+		code  int
+		want  string
+	}{
+		{"pods with their port", []string{"orders-a:8080", "orders-b:8080"}, []string{"--port", "8080"}, 0, "2 targeted: 2 succeeded"},
+		{"HTTPS pods", []string{"https:orders-a:8443", "https:orders-b:8443"}, []string{"--port", "8443", "--scheme", "https"}, 0, "2 targeted: 2 succeeded"},
+		{"pods without their port", []string{"orders-a", "orders-b"}, []string{"--port", "8080"}, 2, `(resource name "orders-a:8080")`},
+		{"one pod", []string{"orders-a:8080"}, []string{"--port", "8080"}, 2, `(resource name "orders-b:8080")`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rule := proxyRule("create")
+			rule.ResourceNames = tt.names
+			user := grantRole(t, ns, "named-"+strconv.Itoa(i), append(readRules, rule)...)
+			r := broadcast(t, ns, append([]string{"-l", "app=orders", "-X", "POST", "/rbac", "--as", user}, tt.args...)...)
+			if r.code != tt.code || !strings.Contains(r.stdout+r.stderr, tt.want) {
+				t.Errorf("want exit %d and %q\n%s", tt.code, tt.want, r)
+			}
+		})
+	}
+	// The two allowed runs called each pod; the refused ones called none.
+	wantRequests(t, ns, map[string]int{"orders-a": 2, "orders-b": 2})
 }
 
 func TestRequestReachesThePodUnchanged(t *testing.T) {

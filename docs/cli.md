@@ -34,7 +34,7 @@ All targets are in one namespace: the one from `-n`, or your kubeconfig context'
 | Flag | Default | Meaning |
 |---|---|---|
 | `-X`, `--request` | | HTTP method. Needs a PATH argument, which may include a query string. Direct mode sends `GET`, `HEAD`, `POST`, `PUT`, `PATCH` and `DELETE`, the methods RBAC can grant on the pod proxy; controller mode sends any method. |
-| `-H`, `--header` | | Header as `'Name: value'`; repeatable. A later header replaces an earlier one with the same name. |
+| `-H`, `--header` | | Header as `'Name: value'`; repeatable. A later header replaces an earlier one with the same name. With `--for`, it is also sent with the revert. |
 | `--header-from-env` | | Header as `Name=VAR`, with the value of environment variable `VAR`; repeatable. The value is never shown. Direct mode only. |
 | `--headers-from-secret` | | A Secret whose keys become headers; repeatable. Values are never shown. Needs `get` on `secrets`. |
 | `-d`, `--data` | | Request body, `@FILE` to read a file, or `@-` to read standard input |
@@ -140,7 +140,7 @@ Pods deleted during the call (`Gone`) count neither as successes nor as failures
 |---|---|
 | 0 | No pod failed, or a dry run |
 | 1 | Some pods failed and others succeeded |
-| 2 | Usage error, no pods matched, missing permission, a request the pod proxy can't pass, or a Broadcast rejected by policy |
+| 2 | Usage error, no pods matched, missing permission, a request the pod proxy can't pass, or a Broadcast rejected by policy or that the controller couldn't finish |
 | 3 | Pods failed and none succeeded |
 
 kubectl itself exits with 1 when it can't start the plugin, for example when flags come before `broadcast`.
@@ -157,7 +157,7 @@ kubectl itself exits with 1 when it can't start the plugin, for example when fla
 
 The table, JSON and exit codes are the same as in direct mode. With `--for`, the command returns after the first pass and prints how to stop the broadcast early. The broadcast stays active even when the first pass failed, until it expires or you stop it.
 
-`kubectl broadcast wait NAME` waits for a Broadcast created any other way, for example from YAML in CI, and reports it with the same exit codes. For a running `--for` broadcast it reports the first pass.
+`kubectl broadcast wait NAME` waits for a Broadcast created any other way, for example from YAML in CI, and reports it with the same exit codes. For a running `--for` broadcast it reports the first pass. When the controller couldn't finish a broadcast, for example because a policy no longer allowed it after a controller restart, it lists the pods the broadcast reached and exits with 2. The controller's message, such as why a `--for` broadcast ended, is printed on standard error.
 
 `kubectl broadcast stop NAME` ends a `--for` (Continuous) broadcast early: the controller sends the revert to every pod the request reached, and the command reports the result. Deleting the Broadcast with `kubectl delete` also reverts it, but its result is gone with the object.
 

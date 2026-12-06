@@ -78,7 +78,7 @@ kubectl broadcast svc/orders spring set-log-level com.shop.orders DEBUG --for 30
 kubectl broadcast stop debug   # end it early; the level is reset on every pod
 ```
 
-The exit code is 0 when no pod failed, 1 when some failed, 2 when nothing was called (a usage error, no matching pods, a missing permission or a policy refusal), and 3 when pods failed and none succeeded, so scripts and CI can react.
+The exit code is 0 when no pod failed, 1 when some failed, 2 for a usage error, no matching pods, a missing permission or a policy refusal, and 3 when pods failed and none succeeded, so scripts and CI can react.
 
 ## Documentation
 

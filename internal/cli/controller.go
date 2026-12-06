@@ -126,6 +126,9 @@ func newWaitCommand(o *rootOptions) *cobra.Command {
 		Short: "Wait for a Broadcast to finish, then report it with the usual exit codes",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := checkFormat(format); err != nil {
+				return err
+			}
 			cl, err := o.newCluster(o.configFlags)
 			if err != nil {
 				return err
@@ -147,6 +150,9 @@ func newStopCommand(o *rootOptions) *cobra.Command {
 		Short: "End a Continuous broadcast early, revert it, and report the result",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := checkFormat(format); err != nil {
+				return err
+			}
 			cl, err := o.newCluster(o.configFlags)
 			if err != nil {
 				return err
@@ -180,13 +186,23 @@ func report(ctx context.Context, c client.Reader, key client.ObjectKey, timeout 
 		return err
 	}
 	st := b.Status
-	if st.Phase == v1alpha1.Rejected || (st.Phase == v1alpha1.Failed && st.Summary.Targeted == 0) {
-		return fmt.Errorf("broadcast %s %s: %s", b.Name, strings.ToLower(string(st.Phase)), st.Message)
+	reason := fmt.Errorf("broadcast %s %s: %s", b.Name, strings.ToLower(string(st.Phase)), st.Message)
+	// A message on Failed says the broadcast couldn't run as asked; pods it reached are shown.
+	if st.Phase == v1alpha1.Rejected || (st.Phase == v1alpha1.Failed && (st.Message != "" || st.Summary.Targeted == 0)) {
+		if st.Summary.Targeted > 0 {
+			if err := output.Write(out, format, output.FromBroadcast(b)); err != nil {
+				return err
+			}
+		}
+		return reason
 	}
 	if st.Summary.Targeted == 0 {
 		err = output.Write(out, format, output.FromBroadcast(b))
 	} else {
 		err = writeReport(out, format, output.FromBroadcast(b))
+	}
+	if st.Message != "" {
+		fmt.Fprintln(errOut, reason)
 	}
 	if st.Phase == v1alpha1.Active {
 		fmt.Fprintf(errOut, "broadcast %s keeps applying to new pods until %s; end it early with: kubectl broadcast stop %s -n %s\n",

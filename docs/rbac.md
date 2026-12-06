@@ -41,4 +41,4 @@ kubectl auth can-i create pods --subresource=proxy -n shop   # the verb for your
 kubectl auth can-i list endpointslices.discovery.k8s.io -n shop
 ```
 
-Before calling any pod, `kubectl broadcast` asks the API server whether you may use `pods/proxy` with the method. When a permission is missing, it stops with exit code 2, names the resource, the verb and the namespace, and calls no pod.
+Before calling any pod, `kubectl broadcast` asks the API server whether you may use `pods/proxy` with the method. When a permission is missing, it stops with exit code 2, names the resource, the verb and the namespace, and calls no pod. A role can also grant `pods/proxy` on named pods only. RBAC sees each pod's name as it appears in the proxy URL, with the port, and for HTTPS the scheme: list `orders-0:8080` or `https:orders-0:8443` in `resourceNames`, not `orders-0`. The plugin then checks each pod by that name.
