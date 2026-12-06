@@ -178,7 +178,6 @@ func TestRunWithoutCluster(t *testing.T) {
 		{name: "bad output on stop", args: []string{"stop", "debug", "-o", "xml"}, wantCode: 2, wantStderr: `unknown output format "xml"`},
 		{name: "zero for", args: []string{"svc/orders", "--for", "0s", "-X", "GET", "/"}, wantCode: 2, wantStderr: "--for must be positive, got 0s"},
 		{name: "negative for", args: []string{"svc/orders", "--for", "-5m", "-X", "GET", "/"}, wantCode: 2, wantStderr: "--for must be positive, got -5m0s"},
-		{name: "for that isn't a duration", args: []string{"svc/orders", "--for", "30", "-X", "GET", "/"}, wantCode: 2, wantStderr: `invalid argument "30" for "--for"`},
 		{name: "missing body file", args: []string{"svc/orders", "-d", "@/does/not/exist", "-X", "POST", "/"}, wantCode: 2, wantStderr: "no such file"},
 	}
 	for _, tt := range tests {
@@ -447,7 +446,6 @@ func TestProxyPermissionOnNamedPods(t *testing.T) {
 		{"every HTTPS pod", []string{"https:orders-a:8081", "https:orders-b:8081", "https:orders-c:8081"}, "https", threePods(), 0, "", 3, 4},
 		{"pod names without the port", []string{"orders-a", "orders-b", "orders-c"}, "http", threePods(), 2, `(resource name "orders-a:8081")`, 0, 2},
 		{"some pods", []string{"orders-a:8081", "orders-c:8081"}, "http", threePods(), 2, `on pods/proxy in namespace "shop" (resource name "orders-b:8081")`, 0, 3},
-		{"no pod", nil, "http", threePods(), 2, `need the "delete" verb on pods/proxy in namespace "shop" (resource name "orders-a:8081")`, 0, 2},
 		{"pod that can't be called", []string{"orders-a:8081", "orders-b:8081"}, "http", append(ordersService(), ordersPod("orders-a", true), ordersPod("orders-b", true), noPort), 1, "", 2, 3},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

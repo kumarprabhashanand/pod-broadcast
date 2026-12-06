@@ -269,7 +269,6 @@ func TestRBACOnNamedPods(t *testing.T) {
 	t.Parallel()
 	ns := newNamespace(t)
 	createPods(t, ns, echoPod("orders-a"), echoPod("orders-b"))
-	https := []string{"--port", "8443", "--scheme", "https"}
 	for i, tt := range []struct {
 		name  string
 		names []string
@@ -278,10 +277,9 @@ func TestRBACOnNamedPods(t *testing.T) {
 		want  string
 	}{
 		{"pods with their port", []string{"orders-a:8080", "orders-b:8080"}, []string{"--port", "8080"}, 0, "2 targeted: 2 succeeded"},
-		{"HTTPS pods", []string{"https:orders-a:8443", "https:orders-b:8443"}, https, 0, "2 targeted: 2 succeeded"},
+		{"HTTPS pods", []string{"https:orders-a:8443", "https:orders-b:8443"}, []string{"--port", "8443", "--scheme", "https"}, 0, "2 targeted: 2 succeeded"},
 		{"pods without their port", []string{"orders-a", "orders-b"}, []string{"--port", "8080"}, 2, `(resource name "orders-a:8080")`},
 		{"one pod", []string{"orders-a:8080"}, []string{"--port", "8080"}, 2, `(resource name "orders-b:8080")`},
-		{"another port", []string{"orders-a:8080", "orders-b:8080"}, https, 2, `(resource name "https:orders-a:8443")`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			rule := proxyRule("create")

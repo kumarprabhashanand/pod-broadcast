@@ -187,9 +187,8 @@ func report(ctx context.Context, c client.Reader, key client.ObjectKey, timeout 
 	}
 	st := b.Status
 	reason := fmt.Errorf("broadcast %s %s: %s", b.Name, strings.ToLower(string(st.Phase)), st.Message)
-	// The controller sets a message on Rejected or Failed when the broadcast couldn't run as asked,
-	// for example after a restart under a policy that no longer allows it. Pods it reached are shown.
-	if st.Phase == v1alpha1.Rejected || (st.Phase == v1alpha1.Failed && st.Message != "") {
+	// A message on Failed says the broadcast couldn't run as asked; pods it reached are shown.
+	if st.Phase == v1alpha1.Rejected || (st.Phase == v1alpha1.Failed && (st.Message != "" || st.Summary.Targeted == 0)) {
 		if st.Summary.Targeted > 0 {
 			if err := output.Write(out, format, output.FromBroadcast(b)); err != nil {
 				return err
