@@ -45,17 +45,17 @@ var proxyVerbs = map[string]string{
 }
 
 // checkProxyAccess fails before any call when the caller may not use the pod proxy with this
-// method on these pods. A response to HEAD has no body, so the API server's refusal couldn't be
-// recognized later. When a review itself fails, the calls are left to report it.
-func checkProxyAccess(ctx context.Context, c client.Client, ns, method string, pods []string) error {
+// method on the pods with these proxy names. A response to HEAD has no body, so the API server's
+// refusal couldn't be recognized later. When a review itself fails, the calls are left to report it.
+func checkProxyAccess(ctx context.Context, c client.Client, ns, method string, names []string) error {
 	verb, ok := proxyVerbs[method]
 	if !ok {
 		return nil
 	}
-	allowed := func(pod string) bool {
+	allowed := func(name string) bool {
 		review := &authorizationv1.SelfSubjectAccessReview{
 			Spec: authorizationv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &authorizationv1.ResourceAttributes{
-				Namespace: ns, Verb: verb, Resource: "pods", Subresource: "proxy", Name: pod,
+				Namespace: ns, Verb: verb, Resource: "pods", Subresource: "proxy", Name: name,
 			}},
 		}
 		return c.Create(ctx, review) != nil || review.Status.Allowed
@@ -64,9 +64,9 @@ func checkProxyAccess(ctx context.Context, c client.Client, ns, method string, p
 		return nil
 	}
 	// A role can grant the proxy on named pods only.
-	for _, pod := range pods {
-		if !allowed(pod) {
-			return fmt.Errorf("missing permission: %s requests need the %q verb on pods/proxy in namespace %q (pod %s)", method, verb, ns, pod)
+	for _, name := range names {
+		if !allowed(name) {
+			return fmt.Errorf("missing permission: %s requests need the %q verb on pods/proxy in namespace %q (resource name %q)", method, verb, ns, name)
 		}
 	}
 	return nil

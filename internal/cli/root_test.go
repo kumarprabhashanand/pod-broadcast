@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -59,8 +60,8 @@ func fakeCluster(tr request.Transport, objects ...runtime.Object) clusterFunc {
 }
 
 // fakeClusterWithAccess answers access reviews for pods/proxy with allowed, called with the pod's
-// name, or "" for any pod.
-func fakeClusterWithAccess(tr request.Transport, allowed func(pod string) bool, objects ...runtime.Object) clusterFunc {
+// proxy name, or "" for any pod.
+func fakeClusterWithAccess(tr request.Transport, allowed func(name string) bool, objects ...runtime.Object) clusterFunc {
 	return func(*genericclioptions.ConfigFlags) (*cluster, error) {
 		c := fake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(objects...).
 			WithStatusSubresource(&v1alpha1.Broadcast{}).
@@ -177,6 +178,7 @@ func TestRunWithoutCluster(t *testing.T) {
 		{name: "bad output on stop", args: []string{"stop", "debug", "-o", "xml"}, wantCode: 2, wantStderr: `unknown output format "xml"`},
 		{name: "zero for", args: []string{"svc/orders", "--for", "0s", "-X", "GET", "/"}, wantCode: 2, wantStderr: "--for must be positive, got 0s"},
 		{name: "negative for", args: []string{"svc/orders", "--for", "-5m", "-X", "GET", "/"}, wantCode: 2, wantStderr: "--for must be positive, got -5m0s"},
+		{name: "for that isn't a duration", args: []string{"svc/orders", "--for", "30", "-X", "GET", "/"}, wantCode: 2, wantStderr: `invalid argument "30" for "--for"`},
 		{name: "missing body file", args: []string{"svc/orders", "-d", "@/does/not/exist", "-X", "POST", "/"}, wantCode: 2, wantStderr: "no such file"},
 	}
 	for _, tt := range tests {
@@ -425,23 +427,42 @@ func TestMissingProxyPermissionStopsBeforeAnyCall(t *testing.T) {
 	}
 }
 
+// A refused namespace-wide review is retried for each pod, by its proxy name, as a role can grant
+// the proxy on named pods only. Pods that can't be called need no permission.
 func TestProxyPermissionOnNamedPods(t *testing.T) {
+	noPort := ordersPod("orders-c", true)
+	noPort.Spec.Containers[0].Ports = nil
 	for _, tt := range []struct {
 		name    string
-		allowed func(string) bool
+		allowed []string // "" stands for the namespace-wide review
+		scheme  string
+		objects []runtime.Object
 		code    int
 		stderr  string
 		calls   int
+		reviews int
 	}{
-		{"every pod", func(pod string) bool { return pod != "" }, 0, "", 3},
-		{"some pods", func(pod string) bool { return pod == "orders-a" || pod == "orders-c" }, 2, "on pods/proxy in namespace \"shop\" (pod orders-b)", 0},
+		{"namespace", []string{""}, "http", threePods(), 0, "", 3, 1},
+		{"every pod", []string{"orders-a:8081", "orders-b:8081", "orders-c:8081"}, "http", threePods(), 0, "", 3, 4},
+		{"every HTTPS pod", []string{"https:orders-a:8081", "https:orders-b:8081", "https:orders-c:8081"}, "https", threePods(), 0, "", 3, 4},
+		{"pod names without the port", []string{"orders-a", "orders-b", "orders-c"}, "http", threePods(), 2, `(resource name "orders-a:8081")`, 0, 2},
+		{"some pods", []string{"orders-a:8081", "orders-c:8081"}, "http", threePods(), 2, `on pods/proxy in namespace "shop" (resource name "orders-b:8081")`, 0, 3},
+		{"no pod", nil, "http", threePods(), 2, `need the "delete" verb on pods/proxy in namespace "shop" (resource name "orders-a:8081")`, 0, 2},
+		{"pod that can't be called", []string{"orders-a:8081", "orders-b:8081"}, "http", append(ordersService(), ordersPod("orders-a", true), ordersPod("orders-b", true), noPort), 1, "", 2, 3},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := &recorder{}
+			reviews := 0
+			allowed := func(name string) bool {
+				reviews++
+				return slices.Contains(tt.allowed, name)
+			}
 			streams, _, _, errOut := genericiooptions.NewTestIOStreams()
-			code := run([]string{"svc/orders", "--port", "8081", "-X", "DELETE", "/"}, streams, fakeClusterWithAccess(rec, tt.allowed, threePods()...))
-			if code != tt.code || !strings.Contains(errOut.String(), tt.stderr) || len(rec.requests) != tt.calls {
-				t.Errorf("exit %d, stderr %q, %d calls; want %d, %q, %d", code, errOut.String(), len(rec.requests), tt.code, tt.stderr, tt.calls)
+			args := []string{"svc/orders", "--port", "management", "--scheme", tt.scheme, "-X", "DELETE", "/"}
+			code := run(args, streams, fakeClusterWithAccess(rec, allowed, tt.objects...))
+			if code != tt.code || !strings.Contains(errOut.String(), tt.stderr) || (tt.stderr == "") == strings.Contains(errOut.String(), "missing permission") ||
+				len(rec.requests) != tt.calls || reviews != tt.reviews {
+				t.Errorf("exit %d, stderr %q, %d calls, %d reviews; want %d, %q, %d, %d", code, errOut.String(), len(rec.requests), reviews, tt.code, tt.stderr, tt.calls, tt.reviews)
 			}
 		})
 	}

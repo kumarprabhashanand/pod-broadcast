@@ -49,11 +49,17 @@ func NewProxy(config *rest.Config, namespace string) (*Proxy, error) {
 
 // URL is the pod proxy URL for one pod. Named ports must already be resolved to numbers.
 func (p *Proxy) URL(ep target.Endpoint, path string) string {
-	pod := ep.Pod.Name + ":" + strconv.Itoa(int(ep.Port))
+	return p.base + "/api/v1/namespaces/" + p.namespace + "/pods/" + ProxyName(ep) + "/proxy" + path
+}
+
+// ProxyName is the pod's name in its proxy URL, such as orders-0:8080, and so the resource name
+// that RBAC checks.
+func ProxyName(ep target.Endpoint) string {
+	name := ep.Pod.Name + ":" + strconv.Itoa(int(ep.Port))
 	if ep.Scheme == "https" {
-		pod = "https:" + pod
+		name = "https:" + name
 	}
-	return p.base + "/api/v1/namespaces/" + p.namespace + "/pods/" + pod + "/proxy" + path
+	return name
 }
 
 func (p *Proxy) Do(ctx context.Context, ep target.Endpoint, spec request.Spec) (request.Response, error) {

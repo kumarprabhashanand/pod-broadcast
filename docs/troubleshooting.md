@@ -14,7 +14,7 @@ Check the name and the namespace. Targets are always in one namespace.
 Nothing tells the plugin which port to call: a preset found no port named `management`, and the target isn't a Service with one port. Pass `--port`, or set the annotation in the pod template once. For a Service with several ports, the message lists their target ports.
 
 **`missing permission: POST requests need the "create" verb on pods/proxy in namespace "shop"`**
-You may read the pods but not call them with this method; no pod was called. See [Permissions](rbac.md). Errors such as `services "orders" is forbidden` mean you can't read the target itself.
+You may read the pods but not call them with this method; no pod was called. When the message ends with a resource name such as `orders-0:8080`, your role grants the verb on named pods only, and not on that name. See [Permissions](rbac.md). Errors such as `services "orders" is forbidden` mean you can't read the target itself.
 
 **`method OPTIONS can't be sent in direct mode, which sends only GET, HEAD, POST, PUT, PATCH, DELETE`**
 Other methods either don't pass the API server's pod proxy, or need permission for every verb on it. The controller sends any method (`--mode controller`).
