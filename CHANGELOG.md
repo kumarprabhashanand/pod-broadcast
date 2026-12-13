@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.3
 
 - A `Continuous` broadcast stopped while it calls pods reverts every pod it reached, and calls no more pods once stopped, deleted or expired.
 - A broadcast that is no longer allowed when the controller resumes it keeps its results: `Once` ends `Failed`, and `Continuous` reverts.
@@ -12,6 +12,7 @@
 - With `--for`, `-H` headers are also sent with the revert.
 - Direct mode works with a role that grants `pods/proxy` only on named pods, listed as `POD:PORT` or `https:POD:PORT`.
 - `wait`, `stop` and controller mode print the controller's message. A broadcast the controller couldn't finish lists the pods it reached and exits with 2.
+- Built with Go 1.27.5.
 
 ## 0.1.2
 
