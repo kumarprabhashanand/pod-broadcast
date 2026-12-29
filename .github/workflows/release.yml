@@ -7,19 +7,34 @@ on:
 permissions:
   contents: read
 
+env:
+  VERSION: ${{ github.ref_name }}
+
 jobs:
-  release:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  e2e:
+    uses: ./.github/workflows/e2e.yml
+
+  build:
+    needs: [ci, e2e]
     runs-on: ubuntu-latest
     permissions:
-      contents: write # create the release
+      contents: read
       packages: write # push the controller image
       id-token: write # sign the attestations
       attestations: write
       artifact-metadata: write
     env:
-      VERSION: ${{ github.ref_name }}
       IMAGE: ghcr.io/${{ github.repository }}-controller
     steps:
+      - name: Stop if this version is already released
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$VERSION" > /dev/null 2>&1; then echo "$VERSION is already released"; exit 1; fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -28,9 +43,8 @@ jobs:
           go-version-file: go.mod
       - name: Take the release notes from the changelog
         run: |
-          awk -v v="## ${VERSION#v}" '$0 == v || index($0, v " ") == 1 {f = 1; next} /^## / {f = 0} f' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md" || { echo "CHANGELOG.md has no section for ${VERSION#v}"; exit 1; }
-      - run: go test ./...
+          awk -v v="## ${VERSION#v}" '$0 == v || index($0, v " ") == 1 {f = 1; next} /^## / {f = 0} f' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "CHANGELOG.md has no section for ${VERSION#v}"; exit 1; }
       - name: Build the plugin
         run: |
           mkdir dist
@@ -84,10 +98,34 @@ jobs:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.image.outputs.digest }}
           push-to-registry: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            dist
+            notes.md
+          retention-days: 7
+
+  # A separate job, so a failed upload can be re-run with the same files.
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$VERSION" dist/* --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "$VERSION" > /dev/null 2>&1 ||
+            gh release create "$VERSION" --draft --title "$VERSION" --notes-file notes.md --verify-tag
+          upload() { gh release upload "$VERSION" dist/* --clobber; }
+          upload || { sleep 30; upload; }
+          gh release edit "$VERSION" --draft=false
 
   # A separate job, so the third-party bot gets none of the release job's write permissions.
   krew:

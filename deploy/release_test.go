@@ -40,6 +40,9 @@ func TestEveryActionIsPinnedToACommit(t *testing.T) {
 	found := 0
 	for _, w := range workflows {
 		for _, m := range uses.FindAllStringSubmatch(read(t, w), -1) {
+			if strings.HasPrefix(m[1], "./") {
+				continue
+			}
 			found++
 			if !pinned.MatchString(m[1]) {
 				t.Errorf("%s: %s isn't pinned to a full commit hash", w, m[1])
@@ -54,7 +57,7 @@ func TestEveryActionIsPinnedToACommit(t *testing.T) {
 type workflow struct {
 	Permissions map[string]string `json:"permissions"`
 	Jobs        map[string]struct {
-		Needs       string            `json:"needs"`
+		Needs       any               `json:"needs"`
 		Permissions map[string]string `json:"permissions"`
 		Steps       []struct {
 			Uses string `json:"uses"`
@@ -80,7 +83,7 @@ func TestKrewBotRunsAfterTheReleaseWithoutWriteAccess(t *testing.T) {
 		t.Fatal("release.yml has no krew job")
 	}
 	if krew.Needs != "release" {
-		t.Errorf("the krew job needs %q, want it to wait for the release job", krew.Needs)
+		t.Errorf("the krew job needs %v, want it to wait for the release job", krew.Needs)
 	}
 	permissions := w.Permissions
 	if krew.Permissions != nil {
