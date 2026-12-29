@@ -49,7 +49,7 @@ On macOS, a binary downloaded with a browser is quarantined until you allow it: 
 go install github.com/kumarprabhashanand/pod-broadcast/cmd/kubectl-broadcast@latest
 ```
 
-This needs Go 1.26 or newer; Go downloads the 1.27 toolchain the module asks for by itself.
+This needs Go 1.26 or newer, and builds with the Go version you have installed.
 
 ## Quick start
 
