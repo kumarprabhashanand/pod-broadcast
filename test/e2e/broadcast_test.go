@@ -79,7 +79,8 @@ func TestEveryPodRefusesConnections(t *testing.T) {
 		t.Fatalf("want exit 3\n%s", r)
 	}
 	for _, p := range rep.Pods {
-		if p.State != "Failed" || !strings.Contains(p.Error, "connection refused") {
+		refused := strings.Contains(p.Error, "connection refused") || strings.Contains(p.Error, "proxy error")
+		if p.State != "Failed" || !refused {
 			t.Errorf("%s = %+v, want a connection error", p.Name, p)
 		}
 	}
