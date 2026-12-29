@@ -80,21 +80,28 @@ func TestSpringPresets(t *testing.T) {
 	run("spring", "evict-caches", "--cache", "values")
 	wantValues(t, values(t, ns), "3")
 
+	wantLevel := func(logger, want string) {
+		t.Helper()
+		r := run("--port", "management", "-X", "GET", "/actuator/loggers/"+logger, "-o", "json")
+		for _, p := range parseReport(t, r).Pods {
+			var level struct{ ConfiguredLevel string }
+			if json.Unmarshal([]byte(p.Body), &level) != nil || level.ConfiguredLevel != want {
+				t.Errorf("%s: %s = %s, want configuredLevel %q", p.Name, logger, p.Body, want)
+			}
+		}
+	}
 	run("spring", "set-log-level", "example.sample", "debug")
-	r := run("--port", "management", "-X", "GET", "/actuator/loggers/example.sample", "-o", "json")
-	for _, p := range parseReport(t, r).Pods {
-		var level struct{ ConfiguredLevel string }
-		if json.Unmarshal([]byte(p.Body), &level) != nil || level.ConfiguredLevel != "DEBUG" {
-			t.Errorf("%s: logger = %s, want configuredLevel DEBUG", p.Name, p.Body)
-		}
-	}
+	wantLevel("example.sample", "DEBUG")
 	run("spring", "reset-log-level", "example.sample")
-	r = run("--port", "management", "-X", "GET", "/actuator/loggers/example.sample", "-o", "json")
-	for _, p := range parseReport(t, r).Pods {
-		if strings.Contains(p.Body, "configuredLevel") {
-			t.Errorf("%s: logger = %s, want no configured level", p.Name, p.Body)
-		}
+	wantLevel("example.sample", "")
+
+	allowAll(t, ns)
+	run(controller("spring", "set-log-level", "ROOT", "debug", "--for", "5m", "--revert-to", "warn", "--name", "root")...)
+	wantLevel("ROOT", "DEBUG")
+	if r := broadcast(t, ns, "stop", "root"); r.code != 0 {
+		t.Fatalf("stop\n%s", r)
 	}
+	wantLevel("ROOT", "WARN")
 
 	run("spring", "refresh")
 }

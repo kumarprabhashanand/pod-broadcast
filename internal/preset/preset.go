@@ -17,6 +17,9 @@ const DefaultBasePath = "/actuator"
 type Options struct {
 	Cache    string
 	BasePath string
+	// Timed is set with --for: the preset is undone at the end.
+	Timed    bool
+	RevertTo string
 }
 
 // Preset is a named, built-in request template.
@@ -35,7 +38,7 @@ type Preset struct {
 type buildFunc func(args []string, o Options) (method, path string, body []byte, err error)
 
 // Call is a preset turned into a request. Port is the port name to use when neither --port nor the
-// pod's port annotation names one. Revert is set when the preset can be undone.
+// pod's port annotation names one. Revert is set when the preset is undone at the end.
 type Call struct {
 	Spec   request.Spec
 	Revert *request.Spec
@@ -58,18 +61,16 @@ var all = []Preset{
 	{
 		Group: "spring", Name: "set-log-level", Args: []string{"LOGGER", "LEVEL"},
 		Request: `POST {base}/loggers/LOGGER {"configuredLevel":"LEVEL"}`, Port: "management",
-		build: func(args []string, _ Options) (string, string, []byte, error) {
-			logger, err := loggerName(args[0])
-			if err != nil {
-				return "", "", nil, err
+		build: setLogLevel,
+		revert: func(args []string, o Options) (string, string, []byte, error) {
+			switch {
+			case o.RevertTo != "":
+				return setLogLevel([]string{args[0], o.RevertTo}, o)
+			case strings.EqualFold(args[0], "ROOT"):
+				return "", "", nil, errors.New("--for on the ROOT logger needs --revert-to LEVEL, the level to set at the end")
 			}
-			level := strings.ToUpper(args[1])
-			if !slices.Contains(levels, level) {
-				return "", "", nil, fmt.Errorf("invalid log level %q: use %s", args[1], strings.Join(levels, ", "))
-			}
-			return http.MethodPost, "/loggers/" + logger, []byte(`{"configuredLevel":"` + level + `"}`), nil
+			return resetLogLevel(args[:1], o)
 		},
-		revert: func(args []string, o Options) (string, string, []byte, error) { return resetLogLevel(args[:1], o) },
 	},
 	{
 		Group: "spring", Name: "reset-log-level", Args: []string{"LOGGER"},
@@ -112,6 +113,9 @@ func (p Preset) Build(args []string, o Options) (Call, error) {
 	if o.Cache != "" && p.Flags == "" {
 		return Call{}, fmt.Errorf("--cache only applies to spring evict-caches")
 	}
+	if o.RevertTo != "" && (p.revert == nil || !o.Timed) {
+		return Call{}, errors.New("--revert-to only applies to spring set-log-level with --for")
+	}
 	base := DefaultBasePath
 	if o.BasePath != "" {
 		var err error
@@ -124,7 +128,7 @@ func (p Preset) Build(args []string, o Options) (Call, error) {
 		return Call{}, err
 	}
 	call := Call{Spec: spec, Port: p.Port}
-	if p.revert != nil {
+	if p.revert != nil && o.Timed {
 		revert, err := newSpec(p.revert, args, o, base)
 		if err != nil {
 			return Call{}, err
@@ -144,6 +148,18 @@ func newSpec(build buildFunc, args []string, o Options, base string) (request.Sp
 		spec.Headers = []request.Header{{Name: "Content-Type", Value: "application/json"}}
 	}
 	return spec, nil
+}
+
+func setLogLevel(args []string, _ Options) (string, string, []byte, error) {
+	logger, err := loggerName(args[0])
+	if err != nil {
+		return "", "", nil, err
+	}
+	level := strings.ToUpper(args[1])
+	if !slices.Contains(levels, level) {
+		return "", "", nil, fmt.Errorf("invalid log level %q: use %s", args[1], strings.Join(levels, ", "))
+	}
+	return http.MethodPost, "/loggers/" + logger, []byte(`{"configuredLevel":"` + level + `"}`), nil
 }
 
 func resetLogLevel(args []string, _ Options) (string, string, []byte, error) {

@@ -175,6 +175,10 @@ func TestForMakesAContinuousBroadcast(t *testing.T) {
 	if s.Request.Headers["Content-Type"] != "text/plain" || s.Revert.Headers["Content-Type"] != "text/plain" {
 		t.Errorf("request headers %v, revert headers %v", s.Request.Headers, s.Revert.Headers)
 	}
+	s = createBroadcast(t, "deploy/orders", "spring", "set-log-level", "ROOT", "DEBUG", "--for", "30m", "--revert-to", "warn").Spec
+	if s.Revert == nil || s.Revert.Body != `{"configuredLevel":"WARN"}` {
+		t.Errorf("revert = %+v, want the level WARN", s.Revert)
+	}
 	// A raw request has no revert.
 	s = createBroadcast(t, "deploy/orders", "--port", "8081", "-X", "POST", "/apply", "--for", "10m", "-H", "X-Tenant: eu").Spec
 	if s.Mode != v1alpha1.Continuous || s.Revert != nil || s.Request.Headers["X-Tenant"] != "eu" {

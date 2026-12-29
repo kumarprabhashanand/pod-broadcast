@@ -49,11 +49,11 @@ func TestPresetRequests(t *testing.T) {
 func TestSetLogLevelIsRevertedByResettingIt(t *testing.T) {
 	set, _ := Find("spring", "set-log-level")
 	reset, _ := Find("spring", "reset-log-level")
-	call, err := set.Build([]string{"com.shop", "DEBUG"}, Options{})
+	call, err := set.Build([]string{"com.shop", "DEBUG"}, Options{Timed: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, _ := reset.Build([]string{"com.shop"}, Options{})
+	want, _ := reset.Build([]string{"com.shop"}, Options{Timed: true})
 	if call.Revert == nil || !reflect.DeepEqual(*call.Revert, want.Spec) {
 		t.Errorf("revert = %+v, want %+v", call.Revert, want.Spec)
 	}
@@ -73,6 +73,10 @@ func TestPresetErrors(t *testing.T) {
 		{"set-log-level", []string{"com.shop", "LOUD"}, Options{}},
 		{"set-log-level", []string{"com/shop", "DEBUG"}, Options{}},
 		{"set-log-level", []string{"", "DEBUG"}, Options{}},
+		{"set-log-level", []string{"root", "DEBUG"}, Options{Timed: true}},
+		{"set-log-level", []string{"ROOT", "DEBUG"}, Options{Timed: true, RevertTo: "LOUD"}},
+		{"set-log-level", []string{"ROOT", "DEBUG"}, Options{RevertTo: "INFO"}},
+		{"evict-caches", nil, Options{Timed: true, RevertTo: "INFO"}},
 		{"health", nil, Options{Cache: "x"}},
 		{"health", nil, Options{BasePath: "actuator"}},
 		{"health", nil, Options{BasePath: "/a?b"}},
