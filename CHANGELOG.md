@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4
+
+- `--revert-to LEVEL` sets the log level when `--for` ends, for `spring set-log-level`. The `ROOT` logger needs it.
+
 ## 0.1.3
 
 - A `Continuous` broadcast stopped while it calls pods reverts every pod it reached, and calls no more pods once stopped, deleted or expired.

@@ -70,6 +70,7 @@ type rootOptions struct {
 	wait            bool
 	waitTimeout     time.Duration
 	forDuration     time.Duration
+	revertTo        string
 }
 
 // Run executes the plugin with args (without the program name) and returns the process exit code.
@@ -164,6 +165,7 @@ Exit codes: 0 every pod succeeded, 1 some pods failed, 2 usage error or no pods,
 	f.BoolVar(&o.wait, "wait", true, "In controller mode, wait for the result; with --wait=false, print the Broadcast's name and return")
 	f.DurationVar(&o.waitTimeout, "wait-timeout", 5*time.Minute, "How long --wait waits")
 	f.DurationVar(&o.forDuration, "for", 0, "Keep applying the request to pods that become ready for this long, then revert it; implies --mode controller")
+	f.StringVar(&o.revertTo, "revert-to", "", "Log level to set when --for ends, for spring set-log-level (default: reset the level)")
 	o.configFlags.AddFlags(cmd.PersistentFlags())
 
 	cmd.AddCommand(newVersionCommand(streams), newPresetsCommand(streams), newWaitCommand(o), newStopCommand(o))
@@ -249,8 +251,8 @@ func (o *rootOptions) executeOptions() (request.Options, error) {
 // Headers from Secrets are added by the mode that sends the request.
 func (o *rootOptions) spec(inv invocation) (spec request.Spec, call *preset.Call, err error) {
 	if inv.method != "" {
-		if o.cache != "" || o.basePath != "" {
-			return spec, nil, errors.New("--cache and --base-path only apply to presets")
+		if o.cache != "" || o.basePath != "" || o.revertTo != "" {
+			return spec, nil, errors.New("--cache, --base-path and --revert-to only apply to presets")
 		}
 		spec = request.Spec{Method: strings.ToUpper(inv.method), Path: inv.path}
 		if spec.Body, err = o.body(); err != nil {
@@ -264,7 +266,7 @@ func (o *rootOptions) spec(inv invocation) (spec request.Spec, call *preset.Call
 		if err != nil {
 			return spec, nil, err
 		}
-		c, err := p.Build(inv.preset.args, preset.Options{Cache: o.cache, BasePath: o.basePath})
+		c, err := p.Build(inv.preset.args, preset.Options{Cache: o.cache, BasePath: o.basePath, Timed: o.forDuration > 0, RevertTo: o.revertTo})
 		if err != nil {
 			return spec, nil, err
 		}

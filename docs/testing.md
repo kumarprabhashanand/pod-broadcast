@@ -46,7 +46,7 @@ Tests run the plugin as a user would and check its output and exit code. They do
 
 | Test | Checks |
 |---|---|
-| `TestSpringPresets` | On a real Spring Boot app: `health` and `info` answer, `evict-caches` (all caches and one cache) empties the cache on every pod, `set-log-level` and `reset-log-level` change and clear the level on every pod, `refresh` succeeds |
+| `TestSpringPresets` | On a real Spring Boot app: `health` and `info` answer, `evict-caches` (all caches and one cache) empties the cache on every pod, `set-log-level` and `reset-log-level` change and clear the level on every pod, `--revert-to` sets the `ROOT` level when `--for` ends, `refresh` succeeds |
 
 **Controller**
 

@@ -95,12 +95,13 @@ Presets are built-in requests. `kubectl broadcast presets` lists them with the r
 | `spring health` | `GET {base}/health` |
 | `spring info` | `GET {base}/info` |
 
-`LEVEL` is one of `TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`, `FATAL` or `OFF`. Presets with a body send `Content-Type: application/json`; `-H` can replace it. With `--for`, `spring set-log-level` is reverted by the `spring reset-log-level` request.
+`LEVEL` is one of `TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`, `FATAL` or `OFF`. Presets with a body send `Content-Type: application/json`; `-H` can replace it. With `--for`, `spring set-log-level` is reverted by the `spring reset-log-level` request, or by setting the level in `--revert-to`.
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `--cache` | | Cache to evict, for `spring evict-caches` |
 | `--base-path` | `/actuator` | Actuator base path `{base}` |
+| `--revert-to` | | Level to set when `--for` ends, for `spring set-log-level`: use it for a logger whose level is set in the application's configuration. The `ROOT` logger needs it. |
 
 The endpoints must be exposed by the application, for example with `management.endpoints.web.exposure.include=health,info,caches,loggers,refresh`. `refresh` needs Spring Cloud. To read a level back, use `-X GET {base}/loggers/LOGGER`. A `204` from `evict-caches` means the application accepted the request, even with no caches to evict; `-X GET {base}/caches` lists them.
 

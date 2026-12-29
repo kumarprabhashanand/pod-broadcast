@@ -163,6 +163,8 @@ func TestRunWithoutCluster(t *testing.T) {
 		{name: "cache flag on another preset", args: []string{"svc/orders", "spring", "health", "--cache", "x"}, wantCode: 2, wantStderr: "--cache only applies to spring evict-caches"},
 		{name: "body with a preset", args: []string{"svc/orders", "spring", "refresh", "-d", "x"}, wantCode: 2, wantStderr: "-d can't be used with a preset"},
 		{name: "base path on a raw request", args: []string{"svc/orders", "--base-path", "/m", "-X", "GET", "/"}, wantCode: 2, wantStderr: "only apply to presets"},
+		{name: "revert level on a raw request", args: []string{"svc/orders", "--revert-to", "INFO", "--for", "5m", "-X", "POST", "/"}, wantCode: 2, wantStderr: "only apply to presets"},
+		{name: "timed ROOT level without a revert level", args: []string{"svc/orders", "spring", "set-log-level", "ROOT", "DEBUG", "--for", "5m"}, wantCode: 2, wantStderr: "needs --revert-to LEVEL"},
 		{name: "invalid base path", args: []string{"svc/orders", "spring", "health", "--base-path", "m"}, wantCode: 2, wantStderr: "must start with /"},
 		{name: "presets command", args: []string{"presets"}, wantStdout: "spring evict-caches [--cache NAME]  DELETE {base}/caches[/NAME]"},
 		{name: "invalid port", args: []string{"svc/orders", "--port", "70000", "-X", "GET", "/"}, wantCode: 2, wantStderr: `invalid port "70000"`},
