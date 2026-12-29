@@ -68,6 +68,8 @@ Tests run the plugin as a user would and check its output and exit code. They do
 | kind on GitHub Actions | 1.35, 1.36, 1.37, and 1.37 dual-stack | Every pull request and every push to `main` | All tests pass |
 | kind with Docker Desktop | 1.37 | Manually, 2026-11-06 | All tests pass |
 | Amazon EKS | 1.37 | Manually, 2026-10-30 | All tests pass; 100 pods in 1.6 seconds |
+| Azure Kubernetes Service | 1.35, 1.37 | Manually, 2026-12-29 | All tests pass; 100 pods in under 5 seconds |
+| kubeadm on two virtual machines | 1.36 | Manually, 2026-12-29 | All tests pass; 100 pods in under 5 seconds |
 
 ## Not covered yet
 

@@ -35,6 +35,7 @@ The `ERROR` column, or `error` in JSON, says why:
 | `HTTP 401`, `HTTP 403` | The application refused the request. Pass the credentials it expects in a header. |
 | `HTTP 500` and other codes | The application's own answer; the `BODY` column, or `body` in JSON, often says more. Use `--success-codes` if this code is expected. |
 | `dial tcp 10.244.0.9:8081: connect: connection refused` | Nothing listens on that port. Check `--port` and the container's ports. |
+| `proxy error from localhost:9443 while dialing 10.244.0.9:8081, code 502` | The same, as AKS reports it. |
 | `timed out after 5s` | The pod didn't answer within `--timeout`. Raise it for slow operations. |
 | `port not found: no TCP container port named "admin"` | `--port` or the port annotation names a port this pod doesn't have, maybe because it runs an older version during a rollout. |
 | `ambiguous port: 2 container ports are named "management"` | Two containers in the pod define the same port name. Use the port number instead. |
