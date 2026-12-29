@@ -34,7 +34,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          if gh release view "$VERSION" > /dev/null 2>&1; then echo "$VERSION is already released"; exit 1; fi
+          released=$(gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName')
+          if grep -qxF "$VERSION" <<< "$released"; then echo "$VERSION is already released"; exit 1; fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -121,8 +122,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release view "$VERSION" > /dev/null 2>&1 ||
-            gh release create "$VERSION" --draft --title "$VERSION" --notes-file notes.md --verify-tag
+          case $(gh release view "$VERSION" --json isDraft --jq .isDraft 2> /dev/null) in
+            false) echo "$VERSION is already released"; exit 0 ;;
+            "") gh release create "$VERSION" --draft --title "$VERSION" --notes-file notes.md --verify-tag ;;
+          esac
           upload() { gh release upload "$VERSION" dist/* --clobber; }
           upload || { sleep 30; upload; }
           gh release edit "$VERSION" --draft=false
