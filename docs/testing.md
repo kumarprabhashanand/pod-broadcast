@@ -15,7 +15,7 @@ Every change goes through unit tests, lint and an end-to-end suite that runs the
 The suite deploys two test apps:
 
 - [`test/apps/echo`](../test/apps/echo) answers every request and records it: method, path and query, `Host`, headers and body. The record is read on a separate port, which isn't counted.
-- [`test/apps/spring`](../test/apps/spring) is a Spring Boot 4.1 app with Actuator, a cache and Spring Cloud's refresh endpoint.
+- [`test/apps/spring`](../test/apps/spring) is a Spring Boot 4.2 app with Actuator, a cache and Spring Cloud's refresh endpoint.
 
 Tests run the plugin as a user would and check its output and exit code. They don't rely on the plugin's own report: they read what each echo pod received through the Kubernetes API and assert exact numbers, for example exactly one request per pod, three attempts on a pod that keeps failing, and none at all for a dry run or a missing permission. Spring tests check the effect inside the app on every pod, such as the cached value changing after an eviction. Controller tests also check the Broadcast's status, its Events and the controller's metrics.
 
@@ -70,6 +70,18 @@ Tests run the plugin as a user would and check its output and exit code. They do
 | Amazon EKS | 1.37 | Manually, 2026-10-30 | All tests pass; 100 pods in 1.6 seconds |
 | Azure Kubernetes Service | 1.35, 1.37 | Manually, 2026-12-29 | All tests pass; 100 pods in under 5 seconds |
 | kubeadm on two virtual machines | 1.36 | Manually, 2026-12-29 | All tests pass; 100 pods in under 5 seconds |
+
+## Frameworks
+
+Checked manually with v0.1.3 on the kubeadm cluster above, with two pods per app. Changes are confirmed inside the app on every pod. All checks pass.
+
+| Framework | What was checked |
+|---|---|
+| Spring Boot 4.2 | Every `spring` preset; a custom Actuator base path, a context path, Actuator over HTTPS, and Spring Security with an API key or HTTP Basic |
+| Spring Boot 4.2 with WebFlux and Log4j2, Spring Boot 3.5 | Every `spring` preset except `refresh` |
+| Micronaut 5.2 | Every `spring` preset, with `--base-path /` |
+| Quarkus 4.0 | Health, clearing a cache, changing a log level |
+| Express 5.3, Fastify 5.12, FastAPI 0.170, Flask 3.1, Django 6.1, Rails 8.1, ASP.NET Core 10, PHP 8 | `GET`, `POST` with a JSON body, `PATCH` and `DELETE`, and `DELETE` in controller mode |
 
 ## Not covered yet
 
